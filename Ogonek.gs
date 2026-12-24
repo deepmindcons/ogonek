@@ -7,7 +7,7 @@ const SETTINGS = {
   PUZZLEBOT_TOKEN: '',    // API-токен бота
   ACCESS_COMMAND: '',     // точное название общей команды выдачи
   SECRET: '',             // ваш секрет для вебхука Lava
-  COMMAND_1500: '',       // только если у тарифа своя команда
+  COMMAND_1500: '',       // совместимость со старыми настройками
   COMMAND_2500: '',
   COMMAND_3500: '',
   EMAIL_VARIABLE: 'email_ogonek26'  // имя переменной почты в PuzzleBot без скобок
@@ -20,20 +20,37 @@ const SECRET = cfg.SECRET || '';
 const CHECKOUT_URL = 'https://deepmindcons.github.io/ogonek/';
 const BOT_URL = 'https://t.me/deepmindco_bot';
 const REG_SHEET = 'PuzzleBot';
-const DEFAULT_OFFERS = {
-  '1500': '83543edb-069d-4091-97ea-78e793816a44',
-  '2500': '408ff6dc-788e-41a1-a10e-68ccf1ae346a',
-  '3500': '34337306-4198-41f6-8941-0579900969d9'
-};
-const TARIFFS = Object.entries(DEFAULT_OFFERS).map(([name, defaultOffer]) => ({
-  name, offer: (cfg['OFFER_' + name] || '').trim() || defaultOffer, sheet: REG_SHEET,
-  command: (cfg['COMMAND_' + name] || cfg.ACCESS_COMMAND || '').trim()
-}));
-function tariffByOffer_(id) {
-  return id && TARIFFS.find(t => t.offer === String(id)) || null;
+// Цена определяется моментом создания счёта, даже если оплатили позже.
+const PRICE_CHANGE = Date.parse('2026-12-24T13:55:27+03:00');
+const OGONEK_OFFERS = [
+  ['83543edb-069d-4091-97ea-78e793816a44', '1500', '500'],
+  ['408ff6dc-788e-41a1-a10e-68ccf1ae346a', '2500', '1000'],
+  ['34337306-4198-41f6-8941-0579900969d9', '3500', '1500'],
+  ['a5bec1bf-6667-4d39-9068-e3a182ae9efa', '', '2000']
+];
+function buildTariffs_(old) {
+  return OGONEK_OFFERS.filter(x => !old || x[1]).map(([offer, before, after]) => {
+    const command = cfg.ACCESS_COMMAND || cfg.COMMAND_1500 || cfg.COMMAND_2500 || cfg.COMMAND_3500 || '';
+    return {name:old ? before : after, offer, sheet:REG_SHEET, command:command.trim()};
+  });
 }
-function tariffByName_(name) {
-  return TARIFFS.find(t => t.name === String(name)) || null;
+const TARIFFS = buildTariffs_(false);
+const OLD_TARIFFS = buildTariffs_(true);
+function tariffByOffer_(id, created) {
+  const list = created && new Date(created).getTime() < PRICE_CHANGE ? OLD_TARIFFS : TARIFFS;
+  return id && list.find(t => t.offer === String(id)) || null;
+}
+function tariffByName_(name, created) {
+  const old = created && new Date(created).getTime() < PRICE_CHANGE;
+  return (old ? OLD_TARIFFS : TARIFFS).find(t => t.name === String(name)) ||
+         (old ? TARIFFS : OLD_TARIFFS).find(t => t.name === String(name)) || null;
+}
+function paymentTariff_(r, invoices) {
+  const invoice = invoices.get(String(r[L_ID-1]));
+  return invoice ? tariffByOffer_(invoice[3], invoice[0]) : tariffByName_(r[L_TARIFF-1], r[0]);
+}
+function invoiceIndex_() {
+  return new Map(paySheet_().getDataRange().getValues().slice(1).map(r => [String(r[6]), r]));
 }
 function book_() {
   if (!cfg.SHEET_ID) throw new Error('Сначала выполните настройку через меню «Огонёк».');
@@ -55,7 +72,7 @@ function showBotLinks_() {
   }
   const page = HtmlService.createHtmlOutput('<style>body{font:15px Arial,sans-serif}label,textarea{display:block}textarea{width:98%;margin:5px 0 14px}p{margin-top:0}</style><p>Скопируйте каждый адрес целиком в URL соответствующей кнопки.</p>');
   for (const t of TARIFFS) {
-    const link = CHECKOUT_URL + '?tariff=' + t.name +
+    const link = CHECKOUT_URL + '?tariff=v2-' + t.name +
       '&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{' + name + '}}';
     page.append('<label>' + t.name + ' ₽<textarea readonly rows="3" onclick="this.select()">');
     page.appendUntrusted(link);
@@ -72,7 +89,7 @@ function install_() {
     throw new Error('Укажите LAVA_API_KEY, PUZZLEBOT_TOKEN и команду выдачи в SETTINGS в начале скрипта.');
   }
   if (new Set(TARIFFS.map(t => t.offer)).size !== TARIFFS.length) {
-    throw new Error('Каждому тарифу нужен отдельный ID цены Lava. Проверьте свойства OFFER_1500, OFFER_2500 и OFFER_3500.');
+    throw new Error('Каждому тарифу нужен отдельный ID цены Lava. Проверьте OGONEK_OFFERS.');
   }
   const catalog = lavaOffers_();
   for (const t of TARIFFS) {
@@ -167,7 +184,8 @@ function doGet(e) {
 function checkoutApi(p) {
   if (!cfg.SHEET_ID || !LAVA_API_KEY) return {ok:false,message:'Продажи пока не открыты.'};
   try {
-    const t = tariffByName_(p.tariff) || (!p.tariff && tariffByOffer_(p.offer));
+    const name = String(p.tariff || '').replace(/^v2-/, '');
+    const t = name ? TARIFFS.find(x => x.name === name) : tariffByOffer_(p.offer);
     if (p.api === 'check' && !p.tariff && !p.offer) return api_(p);
     if (!t || !t.offer || !t.command || !PUZZLEBOT_TOKEN) return {ok:false,message:'Этот тариф пока недоступен.'};
     return api_(Object.assign({}, p, {offer:t.offer}));
@@ -262,9 +280,9 @@ function alreadyPaid_(email, tid, tariff) {
   const same = function (t) { return t && t.command === tariff.command; };
   const lava = lavaSheet_();
   if (lava.getLastRow() > 1) {
+    const invoices = invoiceIndex_();
     const hit = lava.getRange(2, 1, lava.getLastRow() - 1, LAVA_HEADER.length).getValues().some(function (r) {
-      const name = String(r[L_TARIFF - 1] || '').trim();
-      return r[L_STATUS - 1] === PAID && normEmail_(r[1]) === email && same(tariffByName_(name));
+      return r[L_STATUS - 1] === PAID && normEmail_(r[1]) === email && same(paymentTariff_(r, invoices));
     });
     if (hit) return true;
   }
@@ -280,10 +298,11 @@ function hasPaidInvoice_(email, tariff) {
   const lava = lavaSheet_();
   const last = lava.getLastRow();
   if (last < 2) return false;
+  const invoices = invoiceIndex_();
   return lava.getRange(2, 1, last - 1, LAVA_HEADER.length).getValues()
     .some(function (r) {
       return normEmail_(r[1]) === email && r[L_STATUS - 1] === PAID &&
-             (!tariff || tariffByName_(r[L_TARIFF - 1]) === tariff);
+             (!tariff || paymentTariff_(r, invoices) === tariff);
     });
 }
 
@@ -331,7 +350,7 @@ function createLocked_(email, uid, offerId, currency, promo, tid, method) {
       const rows = sheet.getRange(2, 1, last - 1, PAY_HEADER.length).getValues();
       for (let i = rows.length - 1; i >= 0; i--) {
         const r = rows[i];
-        const fresh = (Date.now() - new Date(r[0]).getTime()) < 12 * 3600 * 1000;
+        const fresh = new Date(r[0]).getTime() >= PRICE_CHANGE && (Date.now() - new Date(r[0]).getTime()) < 12 * 3600 * 1000;
         if (fresh && r[2] === email && String(r[1]) === uid && r[3] === offerId && r[5] === currency &&
             String(r[P_TID - 1] || '').replace(/^'/,'') === tid && r[7] === 'ожидает оплаты' && r[8] && String(r[9] || '') === promo &&
             String(r[P_METHOD - 1] || '') === method) {
@@ -466,7 +485,7 @@ function syncInvoices_(onlyEmail, full) {
           return;
         }
         if (at < 0) {
-          const t = tariffByOffer_(r[3]);
+          const t = tariffByOffer_(r[3], r[0]);
           if (!t) return;
           const money = x.inv.amountTotal || {};
           lava.appendRow([
@@ -633,7 +652,7 @@ function savePayment_(p) {
   const rows = pay.getDataRange().getValues();
   const row = rows.findIndex((r,i) => i > 0 && String(r[6]) === id);
   const r = rows[row];
-  const t = tariffByOffer_(r ? r[3] : p.offer && p.offer.id);
+  const t = tariffByOffer_(r ? r[3] : p.offer && p.offer.id, r ? r[0] : p.createdAt);
   if (!t) return {status:'ignored'};
   const email = normEmail_(r ? r[2] : p.buyer && p.buyer.email);
   const amount = p.amount == null ? (r && r[4]) : p.amount;
@@ -651,8 +670,9 @@ function markRefund_(p) {
   const email = normEmail_(d.customer_email);
   const currency = String(d.currency || '').toUpperCase();
   const sheet = lavaSheet_();
+  const invoices = invoiceIndex_();
   const matches = sheet.getDataRange().getValues().map((r,i)=>({r,i})).filter(x =>
-    x.i > 0 && normEmail_(x.r[1]) === email && tariffByName_(x.r[7]) === t &&
+    x.i > 0 && normEmail_(x.r[1]) === email && (paymentTariff_(x.r, invoices) || {}).offer === t.offer &&
     String(x.r[3]) === currency && Number(x.r[2]) === Number(d.amount));
   if (d.refund_type !== 'full' || matches.length !== 1) return {status:'refund_review',id:d.refund_id};
   const payment = matches[0];
@@ -685,7 +705,7 @@ function lavaOffers_() {
 
 /** Цены оффера в разных валютах: [{currency, amount}]. Кэш на 10 минут. */
 function offerPrices_(offerId) {
-  const hit = CacheService.getScriptCache().get('prices_' + offerId);
+  const hit = CacheService.getScriptCache().get('prices_v2_' + offerId);
   if (hit) {
     const prices = JSON.parse(hit);
     if (prices.some(p => p.currency === 'RUB' && Number(p.amount) === Number(tariffByOffer_(offerId).name))) return prices;
@@ -712,7 +732,7 @@ function refreshPrices_() {
     const tariff = tariffByOffer_(o.offerId);
     if (!tariff || !o.prices.some(p => p.currency === 'RUB' && Number(p.amount) === Number(tariff.name))) return;
     out[o.offerId] = o.prices;
-    cache.put('prices_' + o.offerId, JSON.stringify(o.prices), 21600);
+    cache.put('prices_v2_' + o.offerId, JSON.stringify(o.prices), 21600);
   });
   return out;
 }
