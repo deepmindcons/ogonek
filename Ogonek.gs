@@ -22,8 +22,9 @@ const BOT_URL = 'https://t.me/deepmindco_bot';
 const REG_SHEET = 'PuzzleBot';
 // Цена определяется моментом создания счёта, даже если оплатили позже.
 const PRICE_CHANGE = Date.parse('2026-12-24T13:55:27+03:00');
+const CHANGE_650 = Date.parse('2026-12-25T13:08:28+03:00');
 const OGONEK_OFFERS = [
-  ['83543edb-069d-4091-97ea-78e793816a44', '1500', '500'],
+  ['83543edb-069d-4091-97ea-78e793816a44', '1500', '650'],
   ['408ff6dc-788e-41a1-a10e-68ccf1ae346a', '2500', '1000'],
   ['34337306-4198-41f6-8941-0579900969d9', '3500', '1500'],
   ['a5bec1bf-6667-4d39-9068-e3a182ae9efa', '', '2000']
@@ -36,11 +37,15 @@ function buildTariffs_(old) {
 }
 const TARIFFS = buildTariffs_(false);
 const OLD_TARIFFS = buildTariffs_(true);
+const HISTORIC_500 = Object.assign({}, TARIFFS.find(t => t.name === '650'), {name:'500'});
 function tariffByOffer_(id, created) {
-  const list = created && new Date(created).getTime() < PRICE_CHANGE ? OLD_TARIFFS : TARIFFS;
+  const at = created ? new Date(created).getTime() : NaN;
+  if (id === HISTORIC_500.offer && at >= PRICE_CHANGE && at < CHANGE_650) return HISTORIC_500;
+  const list = at < PRICE_CHANGE ? OLD_TARIFFS : TARIFFS;
   return id && list.find(t => t.offer === String(id)) || null;
 }
 function tariffByName_(name, created) {
+  if (String(name) === '500') return HISTORIC_500;
   const old = created && new Date(created).getTime() < PRICE_CHANGE;
   return (old ? OLD_TARIFFS : TARIFFS).find(t => t.name === String(name)) ||
          (old ? TARIFFS : OLD_TARIFFS).find(t => t.name === String(name)) || null;
@@ -72,7 +77,7 @@ function showBotLinks_() {
   }
   const page = HtmlService.createHtmlOutput('<style>body{font:15px Arial,sans-serif}label,textarea{display:block}textarea{width:98%;margin:5px 0 14px}p{margin-top:0}</style><p>Скопируйте каждый адрес целиком в URL соответствующей кнопки.</p>');
   for (const t of TARIFFS) {
-    const link = CHECKOUT_URL + '?tariff=v2-' + t.name +
+    const link = CHECKOUT_URL + '?tariff=v2-' + (t.name === '650' ? '500' : t.name) +
       '&uid={{USERNAME_TEXT}}&tid={{USER_ID_TEXT}}&email={{' + name + '}}';
     page.append('<label>' + t.name + ' ₽<textarea readonly rows="3" onclick="this.select()">');
     page.appendUntrusted(link);
@@ -185,7 +190,7 @@ function checkoutApi(p) {
   if (!cfg.SHEET_ID || !LAVA_API_KEY) return {ok:false,message:'Продажи пока не открыты.'};
   try {
     const name = String(p.tariff || '').replace(/^v2-/, '');
-    const t = name ? TARIFFS.find(x => x.name === name) : tariffByOffer_(p.offer);
+    const t = name ? TARIFFS.find(x => x.name === (name === '500' ? '650' : name)) : tariffByOffer_(p.offer);
     if (p.api === 'check' && !p.tariff && !p.offer) return api_(p);
     if (!t || !t.offer || !t.command || !PUZZLEBOT_TOKEN) return {ok:false,message:'Этот тариф пока недоступен.'};
     return api_(Object.assign({}, p, {offer:t.offer}));
@@ -302,7 +307,7 @@ function hasPaidInvoice_(email, tariff) {
   return lava.getRange(2, 1, last - 1, LAVA_HEADER.length).getValues()
     .some(function (r) {
       return normEmail_(r[1]) === email && r[L_STATUS - 1] === PAID &&
-             (!tariff || paymentTariff_(r, invoices) === tariff);
+             (!tariff || (paymentTariff_(r, invoices) || {}).offer === tariff.offer);
     });
 }
 
@@ -350,7 +355,7 @@ function createLocked_(email, uid, offerId, currency, promo, tid, method) {
       const rows = sheet.getRange(2, 1, last - 1, PAY_HEADER.length).getValues();
       for (let i = rows.length - 1; i >= 0; i--) {
         const r = rows[i];
-        const fresh = new Date(r[0]).getTime() >= PRICE_CHANGE && (Date.now() - new Date(r[0]).getTime()) < 12 * 3600 * 1000;
+        const fresh = new Date(r[0]).getTime() >= (offerId === HISTORIC_500.offer ? CHANGE_650 : PRICE_CHANGE) && (Date.now() - new Date(r[0]).getTime()) < 12 * 3600 * 1000;
         if (fresh && r[2] === email && String(r[1]) === uid && r[3] === offerId && r[5] === currency &&
             String(r[P_TID - 1] || '').replace(/^'/,'') === tid && r[7] === 'ожидает оплаты' && r[8] && String(r[9] || '') === promo &&
             String(r[P_METHOD - 1] || '') === method) {
