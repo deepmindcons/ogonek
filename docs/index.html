@@ -148,6 +148,7 @@ function showForm(error) {
   // Суммы берём только свежие из Lava. Сохранённые в браузере суммы — запасной вариант,
   // если Lava не ответила (иначе после смены цен мелькали бы старые суммы).
   var cached = store(priceKey);
+  if (tariff === 'v2-500' || tariff === '500' || offer === '83543edb-069d-4091-97ea-78e793816a44') cached = null;
   // Кнопки валют показываем сразу (без сумм), чтобы можно было выбрать валюту, не дожидаясь Lava
   (function () {
     var list = null;
@@ -243,4 +244,3 @@ function fail(text) {
 </script>
 </body>
 </html>
-
