@@ -26,7 +26,7 @@ const CHANGE_650 = Date.parse('2026-12-25T13:08:28+03:00');
 const CHANGE_29 = Date.parse('2026-12-29T11:01:27+03:00');
 // ID Lava, постоянный ключ в PuzzleBot, цена до 24.12, до 29.12, текущая.
 const OGONEK_OFFERS = [
-  ['83543edb-069d-4091-97ea-78e793816a44', '500', '1500', '650', '650'],
+  ['83543edb-069d-4091-97ea-78e793816a44', '500', '1500', '650', ''],
   ['408ff6dc-788e-41a1-a10e-68ccf1ae346a', '1000', '2500', '1000', '1500'],
   ['34337306-4198-41f6-8941-0579900969d9', '1500', '3500', '1500', '2500'],
   ['a5bec1bf-6667-4d39-9068-e3a182ae9efa', '2000', '', '2000', '3500']
@@ -40,7 +40,7 @@ function buildTariffs_(column) {
 const TARIFFS = buildTariffs_(4);
 const DEC24_TARIFFS = buildTariffs_(3);
 const OLD_TARIFFS = buildTariffs_(2);
-const HISTORIC_500 = Object.assign({}, TARIFFS[0], {name:'500'});
+const HISTORIC_500 = Object.assign({}, DEC24_TARIFFS[0], {name:'500'});
 function tariffsAt_(created) {
   const at = created ? new Date(created).getTime() : NaN;
   return at < PRICE_CHANGE ? OLD_TARIFFS : at < CHANGE_29 ? DEC24_TARIFFS : TARIFFS;
@@ -195,6 +195,9 @@ function checkoutApi(p) {
   if (!cfg.SHEET_ID || !LAVA_API_KEY) return {ok:false,message:'Продажи пока не открыты.'};
   try {
     const name = String(p.tariff || '').replace(/^v2-/, '');
+    if (p.api === 'check' && (p.offer === HISTORIC_500.offer || name === '500' || name === '650')) {
+      return api_(Object.assign({}, p, {offer:HISTORIC_500.offer}));
+    }
     const t = name ? (TARIFFS.find(x => x.key === name) || TARIFFS.find(x => x.name === name)) : tariffByOffer_(p.offer);
     if (p.api === 'check' && !p.tariff && !p.offer) return api_(p);
     if (!t || !t.offer || !t.command || !PUZZLEBOT_TOKEN) return {ok:false,message:'Этот тариф пока недоступен.'};
@@ -232,7 +235,7 @@ function api_(p) {
     const found = syncInvoices_(email);
     if (found) { updatePayColumn_(); deliverAccess_(); }
     // &offer=… — проверить оплату только этого тарифа; без offer — любого
-    const only = p.offer ? tariffByOffer_(String(p.offer).trim()) : null;
+    const only = p.offer ? (p.offer === HISTORIC_500.offer ? HISTORIC_500 : tariffByOffer_(String(p.offer).trim())) : null;
     if (p.offer && !only) return { ok: false, error: 'offer', bot: BOT_URL, paidUrl: BOT_URL };
     return { ok: true, paid: hasPaidInvoice_(email, only), bot: BOT_URL, paidUrl: BOT_URL };
   }
@@ -675,7 +678,8 @@ function savePayment_(p) {
 }
 function markRefund_(p) {
   const d = p.data || {};
-  const t = tariffByOffer_(d.product && d.product.tier_id);
+  const refundOffer = d.product && d.product.tier_id;
+  const t = tariffByOffer_(refundOffer) || DEC24_TARIFFS.find(t => t.offer === refundOffer);
   if (!t) return {status:'ignored'};
   const email = normEmail_(d.customer_email);
   const currency = String(d.currency || '').toUpperCase();
