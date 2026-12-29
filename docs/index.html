@@ -84,7 +84,7 @@ var uid = q.get('uid') || '';
 var tid = (q.get('tid') || '').trim();
 var offer = q.get('offer') || '';
 var tariff = q.get('tariff') || '';
-var priceKey = 'ogonek_prices_' + (tariff || offer);
+var priceKey = 'ogonek_dec29_' + (tariff || offer);
 var wantCur = (q.get('cur') || 'RUB').toUpperCase();
 var SIGNS = { RUB: '₽', USD: '$', EUR: '€' };
 var botUrl = /^https?:\/\//.test(BOT_URL) ? BOT_URL : '';
@@ -159,7 +159,7 @@ function showForm(error) {
   function fallback() {
     var list = null;
     if (cached) { try { list = JSON.parse(cached); } catch (e) {} }
-    renderPrices(list && list.length ? list : [{ currency: 'RUB' }]);
+    renderPrices((list && list.length ? list : [{ currency: 'RUB' }]).map(function (p) { return { currency:p.currency }; }));
   }
   api({ api: 'prices' }).then(function (d) {
     var withSums = d && d.ok && d.prices && d.prices.length &&
