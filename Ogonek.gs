@@ -181,6 +181,9 @@ function checkNow_() {
 
 
 
+// Регистрация на «Голубой огонёк» закрыта. Проверки и вебхуки остаются активными.
+const REGISTRATION_CLOSED = true;
+const CLOSED_MESSAGE = 'Регистрация закрыта';
 function doGet(e) {
   const p = e && e.parameter || {};
   if (p.api) {
@@ -188,10 +191,12 @@ function doGet(e) {
     if (p.format === 'text') return ContentService.createTextOutput(out.paid ? 'paid' : 'unpaid');
     return reply_(out);
   }
+  if (REGISTRATION_CLOSED && p.done !== '1') return HtmlService.createHtmlOutput('<h1 style="font:600 22px sans-serif;text-align:center;margin-top:72px">Регистрация закрыта</h1>');
   return HtmlService.createHtmlOutput(CHECKOUT_HTML).setTitle('Голубой огонёк · Оплата')
     .addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 function checkoutApi(p) {
+  if (REGISTRATION_CLOSED && (!p || p.api !== 'check')) return {ok:false,error:'closed',message:CLOSED_MESSAGE};
   if (!cfg.SHEET_ID || !LAVA_API_KEY) return {ok:false,message:'Продажи пока не открыты.'};
   try {
     const name = String(p.tariff || '').replace(/^v2-/, '');
@@ -352,6 +357,7 @@ function getOrCreateInvoice_(email, uid, offerId, currency, promo, tid, method) 
 }
 
 function createLocked_(email, uid, offerId, currency, promo, tid, method) {
+  if (REGISTRATION_CLOSED) throw new Error(CLOSED_MESSAGE);
   const sheet = paySheet_();
 
 
