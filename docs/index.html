@@ -37,6 +37,7 @@
 </head>
 <body>
 <div class="box">
+  <div id="closed" class="center"><h1>Регистрация закрыта</h1></div>
 
   <!-- Выбор валюты и промокода -->
   <form id="pay" hidden>
@@ -102,12 +103,11 @@ document.querySelectorAll('.botLink').forEach(function (a) { if (botUrl) a.href 
 
 var validEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && email.indexOf('{{') < 0;
 
-if (!validEmail) {
-  $('bad').hidden = false;
-} else if (q.get('done')) {
+if (validEmail && q.get('done') === '1') {
+  $('closed').hidden = true;
   showDone();
 } else {
-  showForm(q.get('failed') ? 'Оплата не прошла. Попробуйте ещё раз, используя другую карту или другую валюту.' : '');
+  document.title = 'Регистрация закрыта — Голубой огонёк';
 }
 
 // Проверяем статус на сервере, прежде чем показать подтверждение.
