@@ -42,7 +42,7 @@
   <form id="pay" hidden>
     <h1>Оплата</h1>
     <p class="mail" id="mail"></p>
-    <div class="err" id="err" hidden></div>
+    <div class="err" id="err" role="alert" hidden></div>
     <p class="lbl">Валюта</p>
     <div class="opts" id="opts"><div class="skel"></div><div class="skel"></div></div>
     <p class="lbl">Способ оплаты</p>
@@ -172,8 +172,13 @@ function showForm(error) {
     }
   }, fallback);
 
+  function clearError() { setError(''); }
+  $('opts').addEventListener('change', clearError);
+  $('methods').addEventListener('change', clearError);
+  $('promo').addEventListener('input', clearError);
   $('pay').addEventListener('submit', function (ev) {
     ev.preventDefault();
+    if ($('go').disabled) return;
     var cur = (document.querySelector('input[name=cur]:checked') || {}).value || 'RUB';
     var method = (document.querySelector('input[name=method]:checked') || {}).value || '';
     var promo = $('promo').value.trim().toUpperCase();
@@ -212,14 +217,22 @@ function renderPrices(prices) {
 }
 
 function renderMethods() {
-  // Способы оплаты для выбранной валюты: '' — карта, SBP — СБП (рубли), PAYPAL — PayPal (доллары и евро)
+  // До подтверждения работы СБП оставляем для рублей только оплату картой.
   var METHODS = {
-    RUB: [['', 'Картой'], ['SBP', 'СБП']],
+    RUB: [['', 'Картой']],
     USD: [['', 'Картой'], ['PAYPAL', 'PayPal']],
     EUR: [['', 'Картой'], ['PAYPAL', 'PayPal']]
   };
   var cur = (document.querySelector('input[name=cur]:checked') || {}).value || 'RUB';
   var list = METHODS[cur] || [['', 'Картой']];
+  if (list.length === 1) {
+    $('methods').replaceChildren();
+    $('methods').hidden = true;
+    $('methods').previousElementSibling.textContent = 'Оплата банковской картой';
+    return;
+  }
+  $('methods').hidden = false;
+  $('methods').previousElementSibling.textContent = 'Способ оплаты';
   var was = (document.querySelector('input[name=method]:checked') || {}).value || '';
   if (!list.some(function (m) { return m[0] === was; })) was = '';
   var box = $('methods');
